@@ -54,6 +54,7 @@ static void put_iova_spaces(struct drm_gem_object *obj, struct drm_gpuvm *vm,
 
 static void msm_gem_close(struct drm_gem_object *obj, struct drm_file *file)
 {
+	struct msm_drm_private *priv = obj->dev->dev_private;
 	struct msm_context *ctx = file->driver_priv;
 	struct drm_exec exec;
 
@@ -66,6 +67,14 @@ static void msm_gem_close(struct drm_gem_object *obj, struct drm_file *file)
 	 * down the mappings of shared buffers in other contexts.
 	 */
 	if (!ctx->vm)
+		return;
+
+	/*
+	 * On GPUs without per-file page tables, another file may still use
+	 * the same object's IOVA. Leave this VMA to the object's normal
+	 * destruction path rather than tearing it down on one handle close.
+	 */
+	if (priv->gpu && ctx->vm == priv->gpu->vm)
 		return;
 
 	/*

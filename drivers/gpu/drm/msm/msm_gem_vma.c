@@ -251,6 +251,8 @@ vm_unmap_op(struct msm_gem_vm *vm, const struct msm_vm_unmap_op *op)
 		reason = "unmap";
 
 	vm_log(vm, reason, op->iova, op->range, op->queue_id);
+	trace_msm_iova_unmap_request(dev_name(vm->mmu->dev), reason, op->iova,
+				     op->range);
 
 	vm->mmu->funcs->unmap(vm->mmu, op->iova, op->range);
 }

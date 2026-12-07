@@ -57,6 +57,10 @@ static int force_stage;
 module_param(force_stage, int, S_IRUGO);
 MODULE_PARM_DESC(force_stage,
 	"Force SMMU mappings to be installed at a particular stage of translation. A value of '1' or '2' forces the corresponding stage. All other values are ignored (i.e. no stage is forced). Note that selecting a specific stage will disable support for nested translation.");
+static bool log_handled_faults;
+module_param(log_handled_faults, bool, 0400);
+MODULE_PARM_DESC(log_handled_faults, "Log status and syndrome of handled context faults");
+
 static bool disable_bypass =
 	IS_ENABLED(CONFIG_ARM_SMMU_DISABLE_BYPASS_BY_DEFAULT);
 module_param(disable_bypass, bool, S_IRUGO);
@@ -470,6 +474,10 @@ static irqreturn_t arm_smmu_context_fault(int irq, void *dev)
 	ret = report_iommu_fault(&smmu_domain->domain, NULL, cfi.iova,
 		cfi.fsynr & ARM_SMMU_CB_FSYNR0_WNR ? IOMMU_FAULT_WRITE : IOMMU_FAULT_READ);
 
+	if (!ret && log_handled_faults)
+		dev_info_ratelimited(smmu->dev,
+			"handled fault: cb=%d iova=%#lx fsr=%#x fsynr=%#x cbfrsynra=%#x\n",
+			idx, cfi.iova, cfi.fsr, cfi.fsynr, cfi.cbfrsynra);
 	if (ret == -ENOSYS && __ratelimit(&rs))
 		arm_smmu_print_context_fault_info(smmu, idx, &cfi);
 

@@ -1,0 +1,495 @@
+// SPDX-License-Identifier: GPL-2.0-only
+/*
+ * Google Pixel 2 (walleye) device tree
+ *
+ * The SoC, its reserved memory (the phone's running layout), the RPM regulators, the USB controller as a
+ * high-speed peripheral, ramoops, the debug UART, the charger and its battery. Storage (UFS), display, GPU, Wi-Fi
+ * and the remote processors are described by the series that bring each of them up.
+ *
+ * No /chosen/bootargs and no stdout-path: the bootloader appends the boot image's command line to the device
+ * tree, and a bootargs already there would hide it.
+ *
+ * Derived, with their licences and authors kept, from the GPL wahoo board files of
+ *   Copyright (c) 2020 Caleb Connolly <caleb@connolly.tech>   (kcxt/linux-wahoo, wahoo/5.17)
+ * and, for the regulator and USB nodes, from mainline's OnePlus 5(T) common file
+ *   Copyright (c) 2021, Jami Kettunen <jamipkettunen@gmail.com>
+ *   Copyright (c) 2016, The Linux Foundation. All rights reserved.
+ * The regulator limits and the modem carve-out are the values of that GPL wahoo file; the mba, video,
+ * sensor-hub and ipa/gpu carve-outs are the phone's running ones.
+ */
+
+/dts-v1/;
+
+#include "msm8998.dtsi"
+#include "pm8998.dtsi"
+#include "pmi8998.dtsi"
+/delete-node/ &mpss_mem;
+/delete-node/ &venus_mem;
+/delete-node/ &mba_mem;
+/delete-node/ &slpi_mem;
+
+/*
+ * The phone's running layout: the SLPI image needs one
+ * 15 MiB block, which the phone's own dtbo and running fdt put at 0x94c00000; that range swallows mainline's four ipa/gpu/wlan nodes, which go (the wifi node,
+ * disabled here, names wlan_msa_mem, so it drops that property: dtc refuses a reference to a deleted node), and the phone's 0x95b00000/1 MiB ipa/gpu block takes their place.
+ */
+&wifi {
+	/delete-property/ memory-region;
+};
+
+/delete-node/ &ipa_fw_mem;
+/delete-node/ &ipa_gsi_mem;
+/delete-node/ &gpu_mem;
+/delete-node/ &wlan_msa_mem;
+
+/ {
+	model = "Google Pixel 2";
+	compatible = "google,walleye", "qcom,msm8998";
+
+	/* Required for the bootloader to select this device tree: 8998 v2.1 (taimen has the same) */
+	qcom,msm-id = <0x124 0x20001>;
+
+	reserved-memory {
+		/* The phone's running layout of the modem, video, MBA and sensor-hub regions (only the sensor hub is used here) */
+		mpss_mem: memory@8cc00000 {
+			reg = <0x0 0x8cc00000 0x0 0x7800000>;
+			no-map;
+		};
+
+		venus_mem: memory@94700000 {
+			reg = <0x0 0x94700000 0x0 0x500000>;
+			no-map;
+		};
+
+		mba_mem: memory@94500000 {
+			reg = <0x0 0x94500000 0x0 0x200000>;
+			no-map;
+		};
+
+		slpi_mem: memory@94c00000 {
+			reg = <0x0 0x94c00000 0x0 0xf00000>;
+			no-map;
+		};
+
+		/* The phone's running layout's ipa/gpu block (0x95b00000, 1 MiB: the running fdt and the dtbo's pil_ipa_gpu_mem) */
+		ipa_gpu_mem: memory@95b00000 {
+			reg = <0x0 0x95b00000 0x0 0x100000>;
+			no-map;
+		};
+
+		/* The phone's own ramoops region (stock: 0xa1100000, 2 MiB, record 0x80000, console 0x20000, no pmsg): the stock system reads our kernel's log back after a warm reset */
+		ramoops@a1100000 {
+			compatible = "ramoops";
+			reg = <0x0 0xa1100000 0x0 0x200000>;
+			record-size = <0x80000>;
+			console-size = <0x20000>;
+		};
+	};
+
+	vph_pwr: vph-pwr-regulator {
+		compatible = "regulator-fixed";
+		regulator-name = "vph_pwr";
+		regulator-always-on;
+		regulator-boot-on;
+	};
+};
+
+/*
+ * The apps-processor (SoC) watchdog: msm8998.dtsi has none. Address and bark interrupt (SPI 3) are the downstream
+ * MSM8998 values (wdog 0x17817000), NOT measured on this phone yet. The mainline-light init opens /dev/watchdog and
+ * never pets it, so the SoC resets the phone by itself (the try's way back without hands).
+ */
+&soc {
+	watchdog@17817000 {
+		compatible = "qcom,kpss-wdt";
+		reg = <0x17817000 0x1000>;
+		clocks = <&sleep_clk>;
+		interrupts = <GIC_SPI 3 IRQ_TYPE_EDGE_RISING>;
+	};
+};
+
+/* The debug UART (the Pixel debug cable): earlycon=msm_serial_dm,0xc1b0000 */
+&blsp2_uart1 {
+	status = "okay";
+};
+
+&qusb2phy {
+	status = "okay";
+
+	vdd-supply = <&vreg_l1a_0p875>;
+	vdda-pll-supply = <&vreg_l12a_1p8>;
+	vdda-phy-dpdm-supply = <&vreg_l24a_3p075>;
+};
+
+/* The rails the USB 2.0 PHY stands on, and the rails those hang from */
+&rpm_requests {
+	regulators-0 {
+		compatible = "qcom,rpm-pm8998-regulators";
+
+		vdd_s3-supply = <&vph_pwr>;
+		vdd_s4-supply = <&vph_pwr>;
+		vdd_s5-supply = <&vph_pwr>;
+		vdd_s7-supply = <&vph_pwr>;
+		vdd_l1_l27-supply = <&vreg_s7a_1p025>;
+		vdd_l2_l8_l17-supply = <&vreg_s3a_1p35>;
+		vdd_l6-supply = <&vreg_s5a_2p04>;
+		vdd_l7_l12_l14_l15-supply = <&vreg_s5a_2p04>;
+		vdd_l20_l24-supply = <&vreg_bob>;
+		vdd_l18_l22-supply = <&vreg_bob>;
+		vdd_l26-supply = <&vreg_s3a_1p35>;
+		vdd_l16_l28-supply = <&vreg_bob>;
+		vdd_lvs1_lvs2-supply = <&vreg_s4a_1p8>;
+
+		vreg_s3a_1p35: s3 {
+			regulator-min-microvolt = <1352000>;
+			regulator-max-microvolt = <1352000>;
+		};
+
+		vreg_s4a_1p8: s4 {
+			regulator-min-microvolt = <1800000>;
+			regulator-max-microvolt = <1800000>;
+			regulator-allow-set-load;
+		};
+
+		vreg_s5a_2p04: s5 {
+			regulator-min-microvolt = <1904000>;
+			regulator-max-microvolt = <2040000>;
+		};
+
+		vreg_s7a_1p025: s7 {
+			regulator-min-microvolt = <900000>;
+			regulator-max-microvolt = <1028000>;
+		};
+
+		vreg_l1a_0p875: l1 {
+			regulator-min-microvolt = <880000>;
+			regulator-max-microvolt = <880000>;
+		};
+
+		/* msm8998.dtsi names these rails for the display PHY and the sensor hub (both off here); l2 also feeds the UFS phy PLL */
+		vreg_l2a_1p2: l2 {
+			regulator-min-microvolt = <1200000>;
+			regulator-max-microvolt = <1200000>;
+		};
+
+		vreg_lvs2a_1p8: lvs2 {
+			regulator-min-microvolt = <1800000>;
+			regulator-max-microvolt = <1800000>;
+		};
+
+		vreg_l12a_1p8: l12 {
+			regulator-min-microvolt = <1800000>;
+			regulator-max-microvolt = <1800000>;
+		};
+
+		vreg_l14a_1p8: l14 {
+			regulator-min-microvolt = <1800000>;
+			regulator-max-microvolt = <1800000>;
+		};
+
+		vreg_l22a_3p0: l22 {
+			regulator-min-microvolt = <3000000>;
+			regulator-max-microvolt = <3000000>;
+		};
+
+		/* UFS rails: VCC from l20, VCCQ and the host adapter from l26, as the OnePlus 5 and the wahoo GPL tree */
+		vreg_l20a_2p95: l20 {
+			regulator-min-microvolt = <2960000>;
+			regulator-max-microvolt = <2960000>;
+			regulator-allow-set-load;
+		};
+
+		vreg_l26a_1p2: l26 {
+			regulator-min-microvolt = <1200000>;
+			regulator-max-microvolt = <1200000>;
+			regulator-allow-set-load;
+		};
+
+		vreg_l24a_3p075: l24 {
+			regulator-min-microvolt = <3088000>;
+			regulator-max-microvolt = <3088000>;
+		};
+
+		/* The touch panel's rails: l6 its I/O, l28 its supply (the OnePlus 5's values) */
+		vreg_l6a_1p8: l6 {
+			regulator-min-microvolt = <1808000>;
+			regulator-max-microvolt = <1808000>;
+		};
+
+		vreg_l28a_3p0: l28 {
+			regulator-min-microvolt = <3008000>;
+			regulator-max-microvolt = <3008000>;
+		};
+	};
+
+	regulators-1 {
+		compatible = "qcom,rpm-pmi8998-regulators";
+
+		vdd_bob-supply = <&vph_pwr>;
+
+		vreg_bob: bob {
+			regulator-min-microvolt = <3312000>;
+			regulator-max-microvolt = <3600000>;
+		};
+	};
+};
+
+/*
+ * The type-C port is USB 3 capable, but the SuperSpeed PHY is dropped: Google's wahoo boards (kcxt,
+ * porthole) only got the gadget up at USB 2.0 speed.
+ */
+&usb3 {
+	status = "okay";
+
+	/* Operate "GCC_USB30_MASTER_CLK" in HS mode (>= 60 MHz) */
+	assigned-clock-rates = <19200000>, <60000000>;
+
+	/* Disable the USB3 pipe_clk requirement */
+	qcom,select-utmi-as-pipe-clk;
+};
+
+&usb3_dwc3 {
+	/* Drop the USB 3 PHY */
+	phys = <&qusb2phy>;
+	phy-names = "usb2-phy";
+
+	maximum-speed = "high-speed";
+
+	/* Peripheral until the type-C port is hooked up */
+	dr_mode = "peripheral";
+};
+
+&tlmm {
+	/*
+	 * GPIOs 0-3 and 81-84 are expected to belong to the secure world (TrustZone); touching them from
+	 * the non-secure side is expected to reset the phone (the mechanism is inferred, not measured here).
+	 * Source: the alive taimen dtb and porthole's walleye dtb carry exactly this property; the vendor
+	 * kernel's running fdt has none (its driver never touches those pins).
+	 */
+	gpio-reserved-ranges = <0 4>, <81 4>;
+
+	panel_active_state: panel-active-state {
+		pins = "gpio94";
+		function = "gpio";
+		drive-strength = <8>;
+		bias-disable;
+	};
+
+	panel_te_state: panel-te-state {
+		pins = "gpio10";
+		function = "mdp_vsync_a";
+		drive-strength = <2>;
+		bias-pull-down;
+	};
+};
+
+&mmss_smmu {
+	status = "okay";
+};
+
+&mdss {
+	status = "okay";
+};
+
+&mdss_mdp {
+	status = "okay";
+};
+
+&mdss_dsi0 {
+	vdd-supply = <&vreg_l1a_0p875>;
+	vdda-supply = <&vreg_l2a_1p2>;
+
+	status = "okay";
+
+	panel@0 {
+		compatible = "samsung,s6e3fa5";
+		reg = <0>;
+
+		vddio-supply = <&vreg_l14a_1p8>;
+		vci-supply = <&vreg_l22a_3p0>;
+
+		reset-gpios = <&tlmm 94 GPIO_ACTIVE_LOW>;
+
+		pinctrl-0 = <&panel_active_state &panel_te_state>;
+		pinctrl-names = "default";
+
+		port {
+			panel_in: endpoint {
+				remote-endpoint = <&mdss_dsi0_out>;
+			};
+		};
+	};
+};
+
+&mdss_dsi0_out {
+	data-lanes = <0 1 2 3>;
+	remote-endpoint = <&panel_in>;
+};
+
+&mdss_dsi0_phy {
+	vdds-supply = <&vreg_l1a_0p875>;
+
+	status = "okay";
+};
+
+/*
+ * The charger: pmi8998's SMB2 charger (qcom_smbx), its USB-input current and voltage read by
+ * the PMIC's own round-robin ADC (pmi8998.dtsi has both nodes; the charger is disabled there). The driver sets the float
+ * voltage from voltage-max-design and refuses to probe without a monitored battery. Cell facts are the vendor GPL tree's
+ * (kerneltoast/android_kernel_google_wahoo): 2700 mAh, 4.4 V max, 3.4 V cutoff, 50 mA termination. The charge level
+ * level comes from the fuel gauge below.
+ */
+&pmi8998_charger {
+	monitored-battery = <&battery>;
+	status = "okay";
+};
+
+/ {
+	battery: battery {
+		compatible = "simple-battery";
+		voltage-min-design-microvolt = <3400000>;
+		voltage-max-design-microvolt = <4400000>;
+		charge-full-design-microamp-hours = <2700000>;
+		charge-term-current-microamp = <50000>;
+	};
+};
+
+/*
+ * The GPU's smmu stays off until GPU work: its power domain is
+ * gpucc's GPU_GX_GDSC, which cannot switch on without a GFX rail nothing in this dts powers (which rail: not known yet). Left on, it
+ * logs six "gpu_gx status stuck" WARNs, defers for ever and holds gcc's and gpucc's sync_state.
+ */
+&adreno_smmu {
+	status = "disabled";
+};
+
+/*
+ * The charger's boost supply: the TI TPS61099 boost converter is switched by one PMIC pin, pm8998 gpio 5 (active high),
+ * and makes the rail "tps61099-vbus" (read from the phone's running fdt). It has no mainline driver, so it is modelled as
+ * what it is for the kernel: a fixed regulator on that pin, off until something asks for it.
+ */
+/ {
+	tps61099_vbus_regulator: regulator-tps61099-vbus {
+		compatible = "regulator-fixed";
+		regulator-name = "tps61099-vbus";
+		gpios = <&pm8998_gpios 5 GPIO_ACTIVE_HIGH>;
+		enable-active-high;
+	};
+};
+
+/*
+ * The touch panel: a Synaptics RMI4 controller on blsp1_i2c5 at 0x20, its interrupt on GPIO 125 and its reset on
+ * GPIO 89, as the OnePlus 5 (same SoC, same mainline rmi_i2c driver) and the wahoo GPL tree have them. The I/O
+ * rail is l6 and the supply l28; the phone's own dtbo adds a pmi8998 power GPIO (GPIO 2, active high), which is
+ * modelled as a fixed regulator the node takes as vdd. The panel's size is not described: the driver reads the
+ * sensor's own.
+ */
+&tlmm {
+	ts_int_active: ts-int-active-state {
+		pins = "gpio125";
+		function = "gpio";
+		drive-strength = <8>;
+		bias-pull-up;
+	};
+
+	ts_reset_active: ts-reset-active-state {
+		pins = "gpio89";
+		function = "gpio";
+		drive-strength = <8>;
+		bias-pull-up;
+	};
+};
+
+/ {
+	touch_power_regulator: regulator-touch-power {
+		compatible = "regulator-fixed";
+		regulator-name = "touch-power";
+		gpios = <&pmi8998_gpios 2 GPIO_ACTIVE_HIGH>;
+		enable-active-high;
+		vin-supply = <&vreg_l28a_3p0>;
+		startup-delay-us = <20000>;
+	};
+};
+
+&blsp1_i2c5 {
+	status = "okay";
+
+	touchscreen@20 {
+		compatible = "syna,rmi4-i2c";
+		reg = <0x20>;
+		#address-cells = <1>;
+		#size-cells = <0>;
+
+		interrupt-parent = <&tlmm>;
+		interrupts = <125 IRQ_TYPE_EDGE_FALLING>;
+
+		pinctrl-names = "default";
+		pinctrl-0 = <&ts_int_active &ts_reset_active>;
+
+		vdd-supply = <&touch_power_regulator>;
+		vio-supply = <&vreg_l6a_1p8>;
+
+		syna,reset-delay-ms = <20>;
+		syna,startup-delay-ms = <20>;
+
+		rmi4-f01@1 {
+			reg = <0x01>;
+			syna,nosleep-mode = <1>;
+		};
+
+		rmi4_f12: rmi4-f12@12 {
+			reg = <0x12>;
+			syna,rezero-wait-ms = <20>;
+			syna,sensor-type = <1>;
+		};
+	};
+};
+
+/*
+ * The UFS storage is off: the series that matches the phone's card to the Android kernel's setup turns it on. The nodes
+ * keep the OnePlus 5's rails (same SoC, same RPM regulators: l20 2.96 V vcc, l26 1.2 V vccq and hba, s4 1.8 V vccq2;
+ * phy l1 and l2). Sony's yoshino keeps UFS off the same way (msm8998-sony-xperia-yoshino.dtsi).
+ */
+&ufshc {
+	status = "disabled";
+
+	vcc-supply = <&vreg_l20a_2p95>;
+	vccq-supply = <&vreg_l26a_1p2>;
+	vccq2-supply = <&vreg_s4a_1p8>;
+	vdd-hba-supply = <&vreg_l26a_1p2>;
+	vcc-max-microamp = <750000>;
+	vccq-max-microamp = <560000>;
+	vccq2-max-microamp = <750000>;
+};
+
+/*
+ * The UFS storage on, the board's half of that series, kept as one block: the host is enabled here over its node
+ * above and the PHY in its own node below (nothing after this block sets either back). The card's RST_n is pulsed
+ * through the reset line, as Android pulses it before it enables the host (low then high, 10-15 us each).
+ */
+&ufshc {
+	status = "okay";
+	reset-gpios = <&tlmm 153 GPIO_ACTIVE_LOW>;
+};
+
+/*
+ * UFS_RESET (pad 153) is a gpio line with the UFS series' pinctrl commit (ngpios 154); pads 150-152 (sdc2) become
+ * gpio lines with it and are reserved with the board's own, as Android does not use them.
+ */
+&tlmm {
+	gpio-ranges = <&tlmm 0 0 154>;
+	gpio-reserved-ranges = <0 4>, <81 4>, <150 3>;
+};
+
+/* The vendor kernel keeps l26 on: it is the UFS host adapter's vddp-ref-clk supply, 100 uA. */
+&vreg_l26a_1p2 {
+	regulator-always-on;
+};
+
+&ufsphy {
+	status = "okay";
+
+	vdda-phy-supply = <&vreg_l1a_0p875>;
+	vdda-pll-supply = <&vreg_l2a_1p2>;
+};
+

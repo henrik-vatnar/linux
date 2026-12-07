@@ -1,0 +1,69 @@
+# SPDX-License-Identifier: GPL-2.0-only OR BSD-2-Clause
+%YAML 1.2
+---
+$id: http://devicetree.org/schemas/display/panel/samsung,s6e3fa5.yaml#
+$schema: http://devicetree.org/meta-schemas/core.yaml#
+
+title: Samsung S6E3FA5 AMOLED DSI panel
+
+maintainers:
+  - grenudi <idunerg@gmail.com>
+
+description:
+  The S6E3FA5 is a 1080x1920 command mode AMOLED panel on four DSI lanes,
+  as found in the Google Pixel 2 and the OnePlus 5.
+
+allOf:
+  - $ref: panel-common.yaml#
+
+properties:
+  compatible:
+    const: samsung,s6e3fa5
+
+  reg:
+    maxItems: 1
+
+  vddio-supply:
+    description: I/O regulator, 1.8 V
+
+  vci-supply:
+    description: Analog regulator, 3.0 V
+
+required:
+  - compatible
+  - reg
+  - reset-gpios
+  - vddio-supply
+  - vci-supply
+
+unevaluatedProperties: false
+
+examples:
+  - |
+    #include <dt-bindings/gpio/gpio.h>
+
+    dsi {
+        #address-cells = <1>;
+        #size-cells = <0>;
+
+        panel@0 {
+            compatible = "samsung,s6e3fa5";
+            reg = <0>;
+
+            vddio-supply = <&vreg_l14a_1p8>;
+            vci-supply = <&vreg_l22a_3p0>;
+
+            reset-gpios = <&tlmm 94 GPIO_ACTIVE_LOW>;
+
+            pinctrl-0 = <&panel_active_state &panel_te_state>;
+            pinctrl-names = "default";
+
+            port {
+                panel_in: endpoint {
+                    remote-endpoint = <&mdss_dsi0_out>;
+                };
+            };
+        };
+    };
+
+...

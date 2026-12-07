@@ -54,6 +54,22 @@ patternProperties:
           - const: qcom,msm8998-dsi-ctrl
           - const: qcom,mdss-dsi-ctrl
 
+  "^hdmi-phy@[0-9a-f]+$":
+    type: object
+    additionalProperties: true
+
+    properties:
+      compatible:
+        const: qcom,hdmi-phy-8998
+
+  "^hdmi-tx@[0-9a-f]+$":
+    type: object
+    additionalProperties: true
+
+    properties:
+      compatible:
+        const: qcom,hdmi-tx-8998
+
   "^phy@[0-9a-f]+$":
     type: object
     additionalProperties: true

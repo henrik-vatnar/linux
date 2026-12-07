@@ -3108,6 +3108,35 @@ static int ufshcd_init_cmd_priv(struct Scsi_Host *host, struct scsi_cmnd *cmd)
 	return 0;
 }
 
+/* Only discovery, reads and power transitions are needed by the inventory
+ * probe. Filter before building a UPIU, even before userspace starts.
+ */
+static bool walleye_inventory_cmd(const unsigned char *cdb)
+{
+	switch (cdb[0]) {
+	case TEST_UNIT_READY:
+	case REQUEST_SENSE:
+	case INQUIRY:
+	case REPORT_LUNS:
+	case READ_CAPACITY:
+	case MODE_SENSE:
+	case MODE_SENSE_10:
+	case LOG_SENSE:
+	case READ_6:
+	case READ_10:
+	case READ_12:
+	case READ_16:
+	case START_STOP:
+		return true;
+	case SERVICE_ACTION_IN_16:
+		return (cdb[1] & 0x1f) == SAI_READ_CAPACITY_16;
+	case MAINTENANCE_IN:
+		return (cdb[1] & 0x1f) == MI_REPORT_SUPPORTED_OPERATION_CODES;
+	default:
+		return false;
+	}
+}
+
 /**
  * ufshcd_queuecommand - main entry point for SCSI requests
  * @host: SCSI host pointer
@@ -3122,6 +3151,12 @@ static enum scsi_qc_status ufshcd_queuecommand(struct Scsi_Host *host,
 	int tag = scsi_cmd_to_rq(cmd)->tag;
 	int err = 0;
 	struct ufs_hw_queue *hwq = NULL;
+
+	if (!walleye_inventory_cmd(cmd->cmnd)) {
+		scsi_set_sense(cmd, 0, DATA_PROTECT, LU_SOFTWARE_WRITE_PROTECTED);
+		scsi_done(cmd);
+		return 0;
+	}
 
 	switch (hba->ufshcd_state) {
 	case UFSHCD_STATE_OPERATIONAL:
@@ -3494,6 +3529,27 @@ static int ufshcd_query_flag_retry(struct ufs_hba *hba,
 	return ret;
 }
 
+/*
+ * A write of fPurgeEnable (set, clear or toggle) must not reach a device that
+ * carries UFS_DEVICE_QUIRK_NO_PURGE, by any path that builds the query.
+ */
+static bool ufshcd_purge_refused(struct ufs_hba *hba, u8 opcode, u8 idn)
+{
+	if (idn != QUERY_FLAG_IDN_PURGE_ENABLE ||
+	    !(hba->dev_quirks & UFS_DEVICE_QUIRK_NO_PURGE))
+		return false;
+
+	switch (opcode) {
+	case UPIU_QUERY_OPCODE_SET_FLAG:
+	case UPIU_QUERY_OPCODE_CLEAR_FLAG:
+	case UPIU_QUERY_OPCODE_TOGGLE_FLAG:
+		dev_warn_ratelimited(hba->dev, "%s: purge refused on this device\n", __func__);
+		return true;
+	default:
+		return false;
+	}
+}
+
 /**
  * ufshcd_query_flag() - API function for sending flag query requests
  * @hba: per-adapter instance
@@ -3514,6 +3570,9 @@ int ufshcd_query_flag(struct ufs_hba *hba, enum query_opcode opcode,
 	int timeout = dev_cmd_timeout;
 
 	BUG_ON(!hba);
+
+	if (ufshcd_purge_refused(hba, opcode, idn))
+		return -EPERM;
 
 	ufshcd_dev_man_lock(hba);
 
@@ -7759,6 +7818,13 @@ static int ufshcd_issue_devman_upiu_cmd(struct ufs_hba *hba,
 
 	if (WARN_ON_ONCE(!cmd))
 		return -ENOMEM;
+
+	/* the UPIU is judged by what the device receives, not by the caller's msgcode */
+	if ((req_upiu->header.transaction_code & 0x3f) == UPIU_TRANSACTION_QUERY_REQ &&
+	    ufshcd_purge_refused(hba, req_upiu->qr.opcode, req_upiu->qr.idn)) {
+		err = -EPERM;
+		goto put_dev_mgmt_cmd;
+	}
 
 	tag = scsi_cmd_to_rq(cmd)->tag;
 

@@ -8,6 +8,30 @@
 #define TRACE_SYSTEM drm_msm_gpu
 #define TRACE_INCLUDE_FILE msm_gpu_trace
 
+TRACE_EVENT(msm_iova,
+	TP_PROTO(const char *device, const char *action, u64 iova, u64 bytes),
+	TP_ARGS(device, action, iova, bytes),
+	TP_STRUCT__entry(
+		__string(device, device)
+		__string(action, action)
+		__field(u64, iova)
+		__field(u64, bytes)
+	),
+	TP_fast_assign(
+		__assign_str(device);
+		__assign_str(action);
+		__entry->iova = iova;
+		__entry->bytes = bytes;
+	),
+	TP_printk("%s %s iova=%#llx bytes=%llu", __get_str(device),
+		  __get_str(action), __entry->iova, __entry->bytes)
+);
+
+DEFINE_EVENT(msm_iova, msm_iova_unmap_request,
+	TP_PROTO(const char *device, const char *action, u64 iova, u64 bytes),
+	TP_ARGS(device, action, iova, bytes)
+);
+
 TRACE_EVENT(msm_gpu_submit,
 	    TP_PROTO(pid_t pid, u32 ringid, u32 id, u32 nr_bos, u32 nr_cmds),
 	    TP_ARGS(pid, ringid, id, nr_bos, nr_cmds),

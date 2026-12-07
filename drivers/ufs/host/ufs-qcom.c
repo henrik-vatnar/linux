@@ -516,6 +516,28 @@ static u32 ufs_qcom_get_hs_gear(struct ufs_hba *hba)
 	return UFS_HS_G3;
 }
 
+/*
+ * A PHY whose tables follow the host's revision learns it here: before it is
+ * powered on, and once at init so that a revision it refuses stops the probe
+ * before the card is reset and the host enabled.
+ */
+static int ufs_qcom_phy_configure(struct ufs_qcom_host *host)
+{
+	union phy_configure_opts phy_opts;
+	int ret;
+
+	phy_opts.ufs.hw_ver_major = host->hw_ver.major;
+	phy_opts.ufs.hw_ver_minor = host->hw_ver.minor;
+	phy_opts.ufs.hw_ver_step = host->hw_ver.step;
+	ret = phy_configure(host->generic_phy, &phy_opts);
+	if (ret && ret != -EOPNOTSUPP) {
+		dev_err(host->hba->dev, "phy configure failed, ret = %d\n", ret);
+		return ret;
+	}
+
+	return 0;
+}
+
 static int ufs_qcom_power_up_sequence(struct ufs_hba *hba)
 {
 	struct ufs_qcom_host *host = ufshcd_get_variant(hba);
@@ -552,6 +574,10 @@ static int ufs_qcom_power_up_sequence(struct ufs_hba *hba)
 	}
 
 	ret = phy_set_mode_ext(phy, mode, host->phy_gear);
+	if (ret)
+		goto out_disable_phy;
+
+	ret = ufs_qcom_phy_configure(host);
 	if (ret)
 		goto out_disable_phy;
 
@@ -1312,9 +1338,15 @@ static int ufs_qcom_apply_dev_quirks(struct ufs_hba *hba)
 
 /* UFS device-specific quirks */
 static struct ufs_dev_quirk ufs_qcom_dev_fixups[] = {
+	/*
+	 * The Pixel 2's card. The vendor kernel runs it with this one quirk
+	 * (its Hynix entries match other model prefixes), and the purge guard
+	 * is ours: Android never sends fPurgeEnable to it.
+	 */
 	{ .wmanufacturerid = UFS_VENDOR_SKHYNIX,
-	  .model = UFS_ANY_MODEL,
-	  .quirk = UFS_DEVICE_QUIRK_DELAY_BEFORE_LPM },
+	  .model = "H28U74301AMR",
+	  .quirk = UFS_DEVICE_QUIRK_HOST_PA_SAVECONFIGTIME |
+		   UFS_DEVICE_QUIRK_NO_PURGE },
 	{ .wmanufacturerid = UFS_VENDOR_WDC,
 	  .model = UFS_ANY_MODEL,
 	  .quirk = UFS_DEVICE_QUIRK_HOST_PA_TACTIVATE },
@@ -1655,6 +1687,21 @@ static int ufs_qcom_init(struct ufs_hba *hba)
 
 	ufs_qcom_get_controller_revision(hba, &host->hw_ver.major,
 		&host->hw_ver.minor, &host->hw_ver.step);
+
+	dev_info(dev, "UFS_HW_VERSION %u.%u.%u\n", host->hw_ver.major,
+		 host->hw_ver.minor, host->hw_ver.step);
+
+	/*
+	 * Read-only: what the bootloader left running, read at the same point
+	 * and clock state as UFS_HW_VERSION above (rails and clocks are on).
+	 */
+	dev_info(dev, "UFS_HOST_LEFT HCS 0x%08x HCE 0x%08x\n",
+		 ufshcd_readl(hba, REG_CONTROLLER_STATUS),
+		 ufshcd_readl(hba, REG_CONTROLLER_ENABLE));
+
+	err = ufs_qcom_phy_configure(host);
+	if (err)
+		goto out_variant_clear;
 
 	host->dev_ref_clk_ctrl_mmio = hba->mmio_base + REG_UFS_CFG1;
 	host->dev_ref_clk_en_mask = BIT(26);

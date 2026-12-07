@@ -255,6 +255,7 @@ static struct gdsc gpu_cx_gdsc = {
 };
 
 static struct gdsc gpu_gx_gdsc = {
+	.supply = "vdd-gfx",
 	.gdscr = 0x1094,
 	.clamp_io_ctrl = 0x130,
 	.resets = (unsigned int []){ GPU_GX_BCR },

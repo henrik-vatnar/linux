@@ -645,6 +645,7 @@ static int msm_gpu_fault_handler(struct iommu_domain *domain, struct device *dev
 	struct adreno_smmu_priv *adreno_smmu = dev_get_drvdata(iommu->base.dev);
 	struct adreno_smmu_fault_info info, *ptr = NULL;
 
+	trace_msm_iova(dev_name(iommu->base.dev), "fault", iova, 0);
 	if (adreno_smmu->get_fault_info) {
 		adreno_smmu->get_fault_info(adreno_smmu->cookie, &info);
 		ptr = &info;
@@ -698,6 +699,8 @@ static int msm_iommu_map(struct msm_mmu *mmu, uint64_t iova,
 		iova |= GENMASK_ULL(63, 49);
 
 	ret = iommu_map_sgtable(iommu->domain, iova, sgt, prot);
+	if (ret > 0)
+		trace_msm_iova(dev_name(mmu->dev), "map", iova, ret);
 	if (ret < 0)
 		return ret;
 
@@ -707,11 +710,13 @@ static int msm_iommu_map(struct msm_mmu *mmu, uint64_t iova,
 static int msm_iommu_unmap(struct msm_mmu *mmu, uint64_t iova, size_t len)
 {
 	struct msm_iommu *iommu = to_msm_iommu(mmu);
+	size_t unmapped;
 
 	if (iova & BIT_ULL(48))
 		iova |= GENMASK_ULL(63, 49);
 
-	iommu_unmap(iommu->domain, iova, len);
+	unmapped = iommu_unmap(iommu->domain, iova, len);
+	trace_msm_iova(dev_name(mmu->dev), "unmap", iova, unmapped);
 
 	return 0;
 }
