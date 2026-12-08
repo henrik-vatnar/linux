@@ -26,7 +26,7 @@ static int div_ro_determine_rate(struct clk_hw *hw,
 	val >>= divider->shift;
 	val &= BIT(divider->width) - 1;
 
-	return divider_ro_determine_rate(hw, req, NULL, divider->width,
+	return divider_ro_determine_rate(hw, req, divider->table, divider->width,
 					 CLK_DIVIDER_ROUND_CLOSEST | divider->flags,
 					 val);
 }
@@ -35,7 +35,7 @@ static int div_determine_rate(struct clk_hw *hw, struct clk_rate_request *req)
 {
 	struct clk_regmap_div *divider = to_clk_regmap_div(hw);
 
-	return divider_determine_rate(hw, req, NULL, divider->width,
+	return divider_determine_rate(hw, req, divider->table, divider->width,
 				      CLK_DIVIDER_ROUND_CLOSEST | divider->flags);
 }
 
@@ -46,7 +46,7 @@ static int div_set_rate(struct clk_hw *hw, unsigned long rate,
 	struct clk_regmap *clkr = &divider->clkr;
 	int div;
 
-	div = divider_get_val(rate, parent_rate, NULL, divider->width,
+	div = divider_get_val(rate, parent_rate, divider->table, divider->width,
 			      CLK_DIVIDER_ROUND_CLOSEST | divider->flags);
 	if (div < 0)
 		return div;
@@ -67,7 +67,7 @@ static unsigned long div_recalc_rate(struct clk_hw *hw,
 	div >>= divider->shift;
 	div &= BIT(divider->width) - 1;
 
-	return divider_recalc_rate(hw, parent_rate, div, NULL,
+	return divider_recalc_rate(hw, parent_rate, div, divider->table,
 				   CLK_DIVIDER_ROUND_CLOSEST | divider->flags,
 				   divider->width);
 }

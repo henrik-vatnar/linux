@@ -259,6 +259,18 @@ config VL53L1X_I2C
 	  To compile this driver as a module, choose M here: the
 	  module will be called vl53l1x-i2c.
 
+config WALLEYE_VL53L0
+	tristate "Google Pixel 2 rear laser rangefinder"
+	depends on I2C && OF && GPIOLIB && REGULATOR
+	select REGMAP_I2C
+	help
+	  Use the ST reference API and the board's factory calibration to
+	  measure distances with the rear VL53L0 on Google walleye. The IIO
+	  device supports single measurements in millimetres.
+
+	  To build this driver as a module, choose M here. The module
+	  will be called walleye_range.
+
 config AW96103
 	tristate "AW96103/AW96105 Awinic proximity sensor"
 	select REGMAP_I2C

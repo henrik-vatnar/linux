@@ -13,12 +13,15 @@
 #include <linux/delay.h>
 #include <linux/module.h>
 #include <linux/nfc.h>
+#include <linux/of.h>
 
 #include <net/nfc/nci_core.h>
 
 #include "nxp-nci.h"
 
 #define NXP_NCI_HDR_LEN	4
+#define NCI_CON_DISCOVERY_PARAM	0x02
+#define NCI_POLLING_DH_ENABLE	BIT(0)
 
 #define NXP_NCI_NFC_PROTOCOLS (NFC_PROTO_JEWEL_MASK | \
 			       NFC_PROTO_MIFARE_MASK | \
@@ -123,10 +126,23 @@ static const struct nci_driver_ops nxp_nci_core_ops[] = {
 	},
 };
 
+static int nxp_nci_post_setup(struct nci_dev *ndev)
+{
+	const u8 discovery = NCI_POLLING_DH_ENABLE;
+
+	if (!(ndev->nci_ver & NCI_VER_2_MASK) ||
+	    !of_machine_is_compatible("google,walleye"))
+		return 0;
+
+	return nci_set_config(ndev, NCI_CON_DISCOVERY_PARAM,
+			      sizeof(discovery), &discovery);
+}
+
 static const struct nci_ops nxp_nci_ops = {
 	.open = nxp_nci_open,
 	.close = nxp_nci_close,
 	.send = nxp_nci_send,
+	.post_setup = nxp_nci_post_setup,
 	.fw_download = nxp_nci_fw_download,
 	.core_ops = nxp_nci_core_ops,
 	.n_core_ops = ARRAY_SIZE(nxp_nci_core_ops),
