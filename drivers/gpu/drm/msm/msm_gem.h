@@ -255,10 +255,12 @@ struct msm_gem_object {
 	 * VMA will not prevent the BO from being freed.  (Or rather, the
 	 * reference loop is harmless in this case.)
 	 *
-	 * When the @vma_ref drops to zero, then kms->vm VMA will be
-	 * torn down.
+	 * When the @vma_ref drops to zero, tear down the KMS VMA and any
+	 * GPU VMA shared between files.
 	 */
 	atomic_t vma_ref;
+	/** @shared_gpu_vma: A file using the global GPU VM closed a handle. */
+	bool shared_gpu_vma;
 };
 #define to_msm_bo(x) container_of(x, struct msm_gem_object, base)
 

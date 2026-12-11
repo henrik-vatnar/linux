@@ -59,6 +59,17 @@ static void msm_gem_close(struct drm_gem_object *obj, struct drm_file *file)
 	struct drm_exec exec;
 
 	update_ctx_mem(file, -obj->size);
+	/*
+	 * Multiple files can use the same GPU page table. In that case
+	 * defer teardown to the last VMA user, as we do for scanout.
+	 * Remember this even if the last put comes from a dma-buf export
+	 * or a framebuffer rather than a GPU file.
+	 */
+	if (priv->gpu && ctx->vm && ctx->vm == priv->gpu->vm) {
+		WRITE_ONCE(to_msm_bo(obj)->shared_gpu_vma, true);
+		msm_gem_vma_put(obj);
+		return;
+	}
 	msm_gem_vma_put(obj);
 
 	/*
@@ -67,14 +78,6 @@ static void msm_gem_close(struct drm_gem_object *obj, struct drm_file *file)
 	 * down the mappings of shared buffers in other contexts.
 	 */
 	if (!ctx->vm)
-		return;
-
-	/*
-	 * On GPUs without per-file page tables, another file may still use
-	 * the same object's IOVA. Leave this VMA to the object's normal
-	 * destruction path rather than tearing it down on one handle close.
-	 */
-	if (priv->gpu && ctx->vm == priv->gpu->vm)
 		return;
 
 	/*
@@ -98,7 +101,7 @@ static void msm_gem_close(struct drm_gem_object *obj, struct drm_file *file)
 }
 
 /*
- * Get/put for kms->vm VMA
+ * Get/put for shared VMAs
  */
 
 void msm_gem_vma_get(struct drm_gem_object *obj)
@@ -106,21 +109,48 @@ void msm_gem_vma_get(struct drm_gem_object *obj)
 	atomic_inc(&to_msm_bo(obj)->vma_ref);
 }
 
+static void put_shared_gpu_vma(struct drm_gem_object *obj, struct drm_gpuvm *vm)
+{
+	struct drm_exec exec;
+
+	for (;;) {
+		/* Recovery may need these locks to retire a hung submit. */
+		dma_resv_wait_timeout(obj->resv, DMA_RESV_USAGE_BOOKKEEP,
+				      false, MAX_SCHEDULE_TIMEOUT);
+
+		msm_gem_lock_vm_and_obj(&exec, obj, vm);
+		if (atomic_read(&to_msm_bo(obj)->vma_ref))
+			break;
+		if (dma_resv_test_signaled(obj->resv, DMA_RESV_USAGE_BOOKKEEP)) {
+			put_iova_spaces(obj, vm, true, "last GPU user");
+			break;
+		}
+		/* Reopened, submitted and closed again while we waited. */
+		drm_exec_fini(&exec);
+	}
+	drm_exec_fini(&exec);
+}
+
 void msm_gem_vma_put(struct drm_gem_object *obj)
 {
 	struct msm_drm_private *priv = obj->dev->dev_private;
+	struct msm_gem_object *bo = to_msm_bo(obj);
 
-	if (atomic_dec_return(&to_msm_bo(obj)->vma_ref))
+	if (!atomic_dec_and_test(&bo->vma_ref))
 		return;
 
-	if (!priv->kms)
-		return;
+	if (READ_ONCE(bo->shared_gpu_vma))
+		put_shared_gpu_vma(obj, priv->gpu->vm);
 
 #ifdef CONFIG_DRM_MSM_KMS
 	struct drm_exec exec;
 
+	if (!priv->kms)
+		return;
+
 	msm_gem_lock_vm_and_obj(&exec, obj, priv->kms->vm);
-	put_iova_spaces(obj, priv->kms->vm, true, "vma_put");
+	if (!atomic_read(&bo->vma_ref))
+		put_iova_spaces(obj, priv->kms->vm, true, "vma_put");
 	drm_exec_fini(&exec);     /* drop locks */
 #endif
 }
