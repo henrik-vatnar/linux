@@ -14,6 +14,7 @@ struct clk_regmap_div {
 	u32			shift;
 	u32			width;
 	unsigned long		flags;
+	const struct clk_div_table *table;
 	struct clk_regmap	clkr;
 };
 

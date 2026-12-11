@@ -887,6 +887,7 @@ static const struct freq_tbl ftbl_mclk_clk_src[] = {
 
 static struct clk_rcg2 mclk0_clk_src = {
 	.cmd_rcgr = 0x3360,
+	.mnd_width = 8,
 	.hid_width = 5,
 	.parent_map = mmss_xo_mmpll4_mmpll7_mmpll10_gpll0_gpll0_div_map,
 	.freq_tbl = ftbl_mclk_clk_src,
@@ -900,6 +901,7 @@ static struct clk_rcg2 mclk0_clk_src = {
 
 static struct clk_rcg2 mclk1_clk_src = {
 	.cmd_rcgr = 0x3390,
+	.mnd_width = 8,
 	.hid_width = 5,
 	.parent_map = mmss_xo_mmpll4_mmpll7_mmpll10_gpll0_gpll0_div_map,
 	.freq_tbl = ftbl_mclk_clk_src,
@@ -913,6 +915,7 @@ static struct clk_rcg2 mclk1_clk_src = {
 
 static struct clk_rcg2 mclk2_clk_src = {
 	.cmd_rcgr = 0x33c0,
+	.mnd_width = 8,
 	.hid_width = 5,
 	.parent_map = mmss_xo_mmpll4_mmpll7_mmpll10_gpll0_gpll0_div_map,
 	.freq_tbl = ftbl_mclk_clk_src,
@@ -926,6 +929,7 @@ static struct clk_rcg2 mclk2_clk_src = {
 
 static struct clk_rcg2 mclk3_clk_src = {
 	.cmd_rcgr = 0x33f0,
+	.mnd_width = 8,
 	.hid_width = 5,
 	.parent_map = mmss_xo_mmpll4_mmpll7_mmpll10_gpll0_gpll0_div_map,
 	.freq_tbl = ftbl_mclk_clk_src,
@@ -1568,6 +1572,37 @@ static struct clk_branch mdss_dp_aux_clk = {
 	},
 };
 
+/* The DSI interface can run at half the lane byte clock. Its divider
+ * must not change the rate of the byte clock feeding the serializer.
+ */
+static const struct clk_div_table mdss_byte_intf_div_table[] = {
+	{ 0, 1 }, { 1, 2 }, { 3, 4 }, { }
+};
+
+static struct clk_regmap_div mdss_byte0_intf_div = {
+	.reg = 0x237c,
+	.width = 2,
+	.table = mdss_byte_intf_div_table,
+	.clkr.hw.init = &(struct clk_init_data) {
+		.name = "mdss_byte0_intf_div",
+		.parent_hws = (const struct clk_hw *[]){ &byte0_clk_src.clkr.hw },
+		.num_parents = 1,
+		.ops = &clk_regmap_div_ops,
+	},
+};
+
+static struct clk_regmap_div mdss_byte1_intf_div = {
+	.reg = 0x2380,
+	.width = 2,
+	.table = mdss_byte_intf_div_table,
+	.clkr.hw.init = &(struct clk_init_data) {
+		.name = "mdss_byte1_intf_div",
+		.parent_hws = (const struct clk_hw *[]){ &byte1_clk_src.clkr.hw },
+		.num_parents = 1,
+		.ops = &clk_regmap_div_ops,
+	},
+};
+
 static struct clk_branch mdss_byte0_intf_clk = {
 	.halt_reg = 0x2374,
 	.clkr = {
@@ -1575,7 +1610,7 @@ static struct clk_branch mdss_byte0_intf_clk = {
 		.enable_mask = BIT(0),
 		.hw.init = &(struct clk_init_data){
 			.name = "mdss_byte0_intf_clk",
-			.parent_hws = (const struct clk_hw *[]){ &byte0_clk_src.clkr.hw },
+			.parent_hws = (const struct clk_hw *[]){ &mdss_byte0_intf_div.clkr.hw },
 			.num_parents = 1,
 			.ops = &clk_branch2_ops,
 			.flags = CLK_SET_RATE_PARENT,
@@ -1590,7 +1625,7 @@ static struct clk_branch mdss_byte1_intf_clk = {
 		.enable_mask = BIT(0),
 		.hw.init = &(struct clk_init_data){
 			.name = "mdss_byte1_intf_clk",
-			.parent_hws = (const struct clk_hw *[]){ &byte1_clk_src.clkr.hw },
+			.parent_hws = (const struct clk_hw *[]){ &mdss_byte1_intf_div.clkr.hw },
 			.num_parents = 1,
 			.ops = &clk_branch2_ops,
 			.flags = CLK_SET_RATE_PARENT,
@@ -2446,7 +2481,15 @@ static struct clk_branch mnoc_ahb_clk = {
 			.parent_hws = (const struct clk_hw *[]){ &ahb_clk_src.clkr.hw },
 			.num_parents = 1,
 			.ops = &clk_branch2_ops,
-			.flags = CLK_SET_RATE_PARENT,
+			/*
+			 * The MMSS config NoC carries every register access
+			 * inside MMSS, including the CBCRs of this controller's
+			 * own branches. With it gated a branch enable writes
+			 * the enable bit and then times out waiting for the
+			 * halt bit, so the consumer sees -EBUSY. Same reason
+			 * gcc_mmss_noc_cfg_ahb_clk is critical one level up.
+			 */
+			.flags = CLK_IS_CRITICAL | CLK_SET_RATE_PARENT,
 		},
 	},
 };
@@ -2550,7 +2593,7 @@ static struct gdsc video_subcore0_gdsc = {
 	},
 	.parent = &video_top_gdsc.pd,
 	.pwrsts = PWRSTS_OFF_ON,
-	.flags = HW_CTRL,
+	.flags = HW_CTRL_TRIGGER,
 };
 
 static struct gdsc video_subcore1_gdsc = {
@@ -2562,7 +2605,7 @@ static struct gdsc video_subcore1_gdsc = {
 	},
 	.parent = &video_top_gdsc.pd,
 	.pwrsts = PWRSTS_OFF_ON,
-	.flags = HW_CTRL,
+	.flags = HW_CTRL_TRIGGER,
 };
 
 static struct gdsc mdss_gdsc = {
@@ -2772,6 +2815,8 @@ static struct clk_regmap *mmcc_msm8998_clocks[] = {
 	[MNOC_MAXI_CLK] = &mnoc_maxi_clk.clkr,
 	[VMEM_MAXI_CLK] = &vmem_maxi_clk.clkr,
 	[VMEM_AHB_CLK] = &vmem_ahb_clk.clkr,
+	[MDSS_BYTE0_INTF_DIV] = &mdss_byte0_intf_div.clkr,
+	[MDSS_BYTE1_INTF_DIV] = &mdss_byte1_intf_div.clkr,
 };
 
 static struct gdsc *mmcc_msm8998_gdscs[] = {
