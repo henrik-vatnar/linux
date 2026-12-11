@@ -486,6 +486,17 @@ config EASEL_MIPI
 	  Hill), which must be put in bypass mode before any camera data
 	  can reach the SoC's CSIPHYs.
 
+config EASEL_FIRMWARE
+	tristate "Easel firmware and camera transport for walleye"
+	depends on ARM64 && COMPAT && EASEL_MIPI && REGULATOR_BCM15602_EASEL && PCI_MSI
+	select AUXILIARY_BUS
+	select CRYPTO_LIB_SHA256
+	select FW_LOADER
+	help
+	  Train the Visual Core's LPDDR4 and boot the matched walleye camera
+	  firmware over PCIe. The firmware publishes a command ring for
+	  host-fed RAW10 capture requests. Keep disabled for MIPI bypass only.
+
 config TMR_MANAGER
 	tristate "Select TMR Manager"
 	depends on MICROBLAZE && MB_MANAGER
