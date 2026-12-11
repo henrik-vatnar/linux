@@ -1623,6 +1623,10 @@ static int qup_i2c_xfer_v2(struct i2c_adapter *adap,
 	if (ret == 0)
 		ret = num;
 out:
+	if (ret < 0 && msgs[0].addr == 0x28)
+		dev_err_ratelimited(qup->dev,
+				    "NFC transfer: ret=%d bus=%#x qup=%#x\n",
+				    ret, qup->bus_err, qup->qup_err);
 	pm_runtime_put_autosuspend(qup->dev);
 
 	return ret;

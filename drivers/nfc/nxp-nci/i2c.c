@@ -13,12 +13,14 @@
  */
 
 #include <linux/acpi.h>
+#include <linux/clk.h>
 #include <linux/delay.h>
 #include <linux/i2c.h>
 #include <linux/interrupt.h>
 #include <linux/irq.h>
 #include <linux/module.h>
 #include <linux/nfc.h>
+#include <linux/regulator/consumer.h>
 #include <linux/gpio/consumer.h>
 #include <linux/unaligned.h>
 
@@ -276,6 +278,7 @@ static int nxp_nci_i2c_probe(struct i2c_client *client)
 {
 	struct device *dev = &client->dev;
 	struct nxp_nci_i2c_phy *phy;
+	struct clk *ref;
 	unsigned long irqflags;
 	int r;
 
@@ -290,6 +293,14 @@ static int nxp_nci_i2c_probe(struct i2c_client *client)
 
 	phy->i2c_dev = client;
 	i2c_set_clientdata(client, phy);
+
+	r = devm_regulator_get_enable_optional(dev, "pvdd");
+	if (r && r != -ENODEV)
+		return dev_err_probe(dev, r, "I/O supply\n");
+
+	ref = devm_clk_get_optional_enabled(dev, "ref");
+	if (IS_ERR(ref))
+		return dev_err_probe(dev, PTR_ERR(ref), "reference clock\n");
 
 	r = devm_acpi_dev_add_driver_gpios(dev, acpi_nxp_nci_gpios);
 	if (r)
