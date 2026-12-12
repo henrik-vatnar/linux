@@ -168,6 +168,7 @@
 #define INT_ALL_LINK_DOWN			1
 #define PARF_INT_ALL_LINK_DOWN			BIT(INT_ALL_LINK_DOWN)
 #define PARF_INT_MSI_DEV_0_7			GENMASK(30, 23)
+#define PARF_INT_DEFAULT_MASK			(PARF_INT_ALL_LINK_DOWN | PARF_INT_MSI_DEV_0_7)
 
 /* PARF_NO_SNOOP_OVERRIDE register fields */
 #define WR_NO_SNOOP_OVERRIDE_EN			BIT(1)
@@ -396,7 +397,8 @@ static void qcom_pcie_link_down_irq(struct qcom_pcie *pcie, bool enable)
 	if (enable) {
 		/* Drop the latched PERST event before rearming recovery. */
 		writel(PARF_INT_ALL_LINK_DOWN, pcie->parf + PARF_INT_ALL_CLEAR);
-		mask |= PARF_INT_ALL_LINK_DOWN;
+		/* PARF may also have lost its normal mask across sleep. */
+		mask |= PARF_INT_DEFAULT_MASK;
 	} else {
 		mask &= ~PARF_INT_ALL_LINK_DOWN;
 	}
@@ -484,8 +486,15 @@ int qcom_pcie_rp_wake(struct pci_dev *rp)
 		pcie->cfg->ops->ltssm_enable(pcie);
 
 	ret = dw_pcie_wait_for_link(pci);
-	if (!ret)
+	if (!ret) {
+		/*
+		 * The endpoint gets a fresh MSI capability on rescan, but
+		 * the retained host bridge bypasses dw_pcie_setup_rc().
+		 * Restore the receiver before any endpoint can issue an MSI.
+		 */
+		dw_pcie_msi_init(&pci->pp);
 		qcom_pcie_link_down_irq(pcie, true);
+	}
 
 	return ret;
 }
@@ -2027,7 +2036,7 @@ static int qcom_pcie_reset_root_port(struct pci_host_bridge *bridge,
 	 * non-sticky.
 	 */
 	if (pcie->global_irq)
-		writel_relaxed(PARF_INT_ALL_LINK_DOWN | PARF_INT_MSI_DEV_0_7,
+		writel_relaxed(PARF_INT_DEFAULT_MASK,
 				pcie->parf + PARF_INT_ALL_MASK);
 
 	qcom_pcie_start_link(pci);
@@ -2548,7 +2557,7 @@ static int qcom_pcie_probe(struct platform_device *pdev)
 			goto err_host_deinit;
 		}
 
-		writel_relaxed(PARF_INT_ALL_LINK_DOWN | PARF_INT_MSI_DEV_0_7,
+		writel_relaxed(PARF_INT_DEFAULT_MASK,
 				pcie->parf + PARF_INT_ALL_MASK);
 
 		pcie->global_irq = irq;
