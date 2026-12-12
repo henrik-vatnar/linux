@@ -1650,6 +1650,8 @@ static int of_qcom_slim_ngd_register(struct device *parent,
 			return ret;
 		}
 		platform_device_set_fwnode(ngd->pdev, of_fwnode_handle(node));
+		ngd->base = ctrl->base + ngd->id * data->offset +
+			    (ngd->id - 1) * data->size;
 		ctrl->ngd = ngd;
 
 		ret = platform_device_add(ngd->pdev);
@@ -1658,8 +1660,6 @@ static int of_qcom_slim_ngd_register(struct device *parent,
 			kfree(ngd);
 			return ret;
 		}
-		ngd->base = ctrl->base + ngd->id * data->offset +
-					(ngd->id - 1) * data->size;
 
 		return 0;
 	}

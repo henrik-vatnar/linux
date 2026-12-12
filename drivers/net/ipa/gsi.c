@@ -828,7 +828,7 @@ static void gsi_channel_program(struct gsi_channel *channel, bool doorbell)
 	struct gsi_channel_scratch_gpi *gpi;
 	struct gsi *gsi = channel->gsi;
 	const struct reg *reg;
-	u32 wrr_weight = 0;
+	u32 wrr_weight = gsi->version == IPA_VERSION_3_1 ? 1 : 0;
 	u32 offset;
 	u32 val;
 

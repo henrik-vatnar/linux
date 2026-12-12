@@ -51,6 +51,7 @@ struct ipa_smp2p;
  * @imem_size:		Size of IMEM region
  * @smem_iova:		I/O virtual address of IPA region in SMEM
  * @smem_size:		Size of SMEM region
+ * @system_hdr_addr:	DMA address of the v3.1 AP header table
  * @zero_addr:		DMA address of preallocated zero-filled memory
  * @zero_virt:		Virtual address of preallocated zero-filled memory
  * @zero_size:		Size (bytes) of preallocated zero-filled memory
@@ -106,6 +107,7 @@ struct ipa {
 	unsigned long smem_iova;
 	size_t smem_size;
 
+	dma_addr_t system_hdr_addr;
 	dma_addr_t zero_addr;
 	void *zero_virt;
 	size_t zero_size;

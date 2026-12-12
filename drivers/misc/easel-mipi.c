@@ -22,6 +22,7 @@
  * drain the A/B retry counter into the bootloader (TODO §3).
  */
 
+#include <linux/auxiliary_bus.h>
 #include <linux/delay.h>
 #include <linux/io.h>
 #include <linux/module.h>
@@ -95,6 +96,7 @@ struct easel {
 	struct pci_dev *pdev;
 	void __iomem *cfg;	/* BAR2 window into Easel address space */
 	u32 window;		/* what the window currently targets */
+	struct auxiliary_device *firmware;
 };
 
 /*
@@ -942,11 +944,23 @@ static int easel_probe(struct pci_dev *pdev, const struct pci_device_id *id)
 		easel_link_config(easel, 0, 0, rear_rate);
 	mutex_unlock(&easel_rate_lock);
 
+	/* BAR2 stays on the peripheral window for the lifetime of this child. */
+	if (IS_ENABLED(CONFIG_EASEL_FIRMWARE)) {
+		easel->firmware = auxiliary_device_create(&pdev->dev, KBUILD_MODNAME,
+							  "firmware", easel->cfg, 0);
+		if (!easel->firmware)
+			dev_warn(&pdev->dev, "could not register firmware device\n");
+	}
+
 	return 0;
 }
 
 static void easel_remove(struct pci_dev *pdev)
 {
+	struct easel *easel = pci_get_drvdata(pdev);
+
+	if (IS_ENABLED(CONFIG_EASEL_FIRMWARE) && easel->firmware)
+		auxiliary_device_destroy(easel->firmware);
 	mutex_lock(&easel_rate_lock);
 	easel_dev = NULL;
 	mutex_unlock(&easel_rate_lock);

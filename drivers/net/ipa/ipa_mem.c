@@ -5,6 +5,7 @@
  */
 
 #include <linux/dma-mapping.h>
+#include <linux/if_rmnet.h>
 #include <linux/io.h>
 #include <linux/iommu.h>
 #include <linux/of_address.h>
@@ -88,7 +89,7 @@ int ipa_mem_setup(struct ipa *ipa)
 	/* Get a transaction to define the header memory region and to zero
 	 * the processing context and modem memory regions.
 	 */
-	trans = ipa_cmd_trans_alloc(ipa, 4);
+	trans = ipa_cmd_trans_alloc(ipa, ipa->version == IPA_VERSION_3_1 ? 5 : 4);
 	if (!trans) {
 		dev_err(ipa->dev, "no transaction for memory setup\n");
 		return -EBUSY;
@@ -106,6 +107,8 @@ int ipa_mem_setup(struct ipa *ipa)
 		size += mem->size;
 
 	ipa_cmd_hdr_init_local_add(trans, offset, size, addr);
+	if (ipa->version == IPA_VERSION_3_1)
+		ipa_cmd_hdr_init_system_add(trans, ipa->system_hdr_addr);
 
 	ipa_mem_zero_region_add(trans, IPA_MEM_MODEM_PROC_CTX);
 	ipa_mem_zero_region_add(trans, IPA_MEM_AP_PROC_CTX);
@@ -352,6 +355,25 @@ int ipa_mem_config(struct ipa *ipa)
 	/* We know our memory size; make sure regions are all in range */
 	if (!ipa_mem_size_valid(ipa))
 		return -EINVAL;
+
+	if (ipa->version == IPA_VERSION_3_1) {
+		struct rmnet_map_header *header;
+		u8 *table;
+		u8 mux;
+
+		/* Wahoo's AP table starts with LAN and generic QMAP headers,
+		 * then one QMAP header per mux, in eight-byte slots. The
+		 * modem-local header and processing tables remain separate.
+		 */
+		table = dmam_alloc_coherent(dev, SZ_4K, &ipa->system_hdr_addr,
+					   GFP_KERNEL);
+		if (!table)
+			return -ENOMEM;
+		for (mux = 1; mux <= 8; mux++) {
+			header = (void *)(table + 8 * (mux + 1));
+			header->mux_id = mux;
+		}
+	}
 
 	/* Prealloc DMA memory for zeroing regions */
 	virt = dma_alloc_coherent(dev, IPA_MEM_MAX, &addr, GFP_KERNEL);

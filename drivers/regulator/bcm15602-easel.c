@@ -37,6 +37,13 @@
 /* Register map: drivers/staging/easel/regulator/bcm15602-regulator.h */
 #define BCM15602_REG_PMIC_ID_LSB	0x00
 #define BCM15602_REG_GPIO_OUT_CTRL	0x08
+#define BCM15602_REG_GPIO_IN		0x09
+#define BCM15602_REG_SDSR_TARGET	0x50
+#define BCM15602_REG_ASR_TARGET		0x59
+#define BCM15602_REG_ASR_UV		0x61
+#define BCM15602_REG_IOLDO_TARGET	0x70
+#define BCM15602_REG_SDLDO_TARGET	0x75
+#define BCM15602_REG_ADC_BGCTRL		0xc2
 #define BCM15602_REG_BUCK_SDSR_CTRL0	0x52
 #define BCM15602_REG_BUCK_ASR_CTRL0	0x5c
 #define BCM15602_REG_LDO_IOLDO_ENCTRL	0x72
@@ -51,6 +58,7 @@
  */
 #define BCM15602_GPIO_BASE		0x0c
 #define BCM15602_GPIO_SOC_PWR_GOOD	BIT(0)
+#define BCM15602_GPIO_DDR_PAD_ISO_N	BIT(1)
 
 struct bcm15602 {
 	struct i2c_client *client;
@@ -114,12 +122,29 @@ static int bcm15602_wake(struct bcm15602 *bcm)
 
 static int bcm15602_power_on(struct bcm15602 *bcm)
 {
+	/* Wahoo bcm15602_chip_fixup(): set targets before enabling rails. */
+	static const struct { u8 reg, val; } targets[] = {
+		{ BCM15602_REG_ADC_BGCTRL, 0x7b },
+		{ BCM15602_REG_ASR_UV, 0xb3 },
+		{ BCM15602_REG_ASR_TARGET, 0x49 },	/* 930 mV */
+		{ BCM15602_REG_SDSR_TARGET, 0x75 },	/* 1150 mV */
+		{ BCM15602_REG_IOLDO_TARGET, 0x31 },	/* 1870 mV */
+		{ BCM15602_REG_SDLDO_TARGET, 0x31 },	/* 1870 mV */
+	};
 	int i, ret;
 
 	if (!bcm->on) {
 		ret = bcm15602_wake(bcm);
 		if (ret)
 			return ret;
+		if (IS_ENABLED(CONFIG_EASEL_FIRMWARE)) {
+			for (i = 0; i < ARRAY_SIZE(targets); i++) {
+				ret = i2c_smbus_write_byte_data(bcm->client, targets[i].reg,
+								targets[i].val);
+				if (ret)
+					return ret;
+			}
+		}
 	}
 
 	for (i = 0; i < ARRAY_SIZE(bcm15602_rails); i++) {
@@ -201,6 +226,32 @@ static int bcm15602_disable(struct regulator_dev *rdev)
 }
 
 static struct bcm15602 *bcm15602_dev;
+
+/* Called by the PCI child after power-on, before its DDR training starts. */
+int bcm15602_easel_release_ddr_pads(void)
+{
+	struct bcm15602 *bcm = READ_ONCE(bcm15602_dev);
+	int ret;
+	u8 pins = BCM15602_GPIO_SOC_PWR_GOOD | BCM15602_GPIO_DDR_PAD_ISO_N;
+
+	if (!bcm || !bcm->on)
+		return -ENODEV;
+
+	ret = i2c_smbus_write_byte_data(bcm->client, BCM15602_REG_GPIO_OUT_CTRL,
+					BCM15602_GPIO_BASE | pins);
+	if (ret)
+		return ret;
+	ret = i2c_smbus_read_byte_data(bcm->client, BCM15602_REG_GPIO_OUT_CTRL);
+	if (ret < 0)
+		return ret;
+	if ((ret & 0xf) != (BCM15602_GPIO_BASE | pins))
+		return dev_err_probe(&bcm->client->dev, -EIO,
+				     "DDR GPIO output latch %#x\n", ret);
+	dev_dbg(&bcm->client->dev, "DDR GPIO latch %#x, input %#x\n", ret,
+		i2c_smbus_read_byte_data(bcm->client, BCM15602_REG_GPIO_IN));
+	return 0;
+}
+EXPORT_SYMBOL_GPL(bcm15602_easel_release_ddr_pads);
 
 /*
  * Direct power control for the one consumer that owns Easel's system-sleep
